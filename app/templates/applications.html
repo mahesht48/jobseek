@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}All Applications{% endblock %}
+{% block style %}
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+  .tabs a { text-decoration: none; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line);
+            color: var(--text); font-size: 14px; background: var(--card); }
+  .tabs a.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  @media (prefers-color-scheme: dark) { .tabs a.on { color: #10131a; } }
+  .tabs .n { color: var(--muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
+  .tabs a.on .n { color: inherit; opacity: .8; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; min-width: 720px; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; width: 56px; }
+  .role { font-weight: 600; }
+  .muted { color: var(--muted); }
+  .st { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--chip); white-space: nowrap; }
+  .st-SUBMITTED { background: var(--good); color: var(--card); }
+  .st-PENDING_REVIEW { border: 1px solid var(--accent); color: var(--accent); background: transparent; }
+  .st-NEEDS_MANUAL { border: 1px solid var(--warn); color: var(--warn); background: transparent; }
+  details summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+  details p { margin: 6px 0 0; color: var(--text); max-width: 60ch; }
+{% endblock %}
+{% block content %}
+  <div class="head">
+    <h1>All applications</h1>
+    <a href="/applications.csv">Download CSV</a>
+  </div>
+  <p class="sub">Every job found on your boards, best match first. Scores below {{ min_score }}
+    are rejected automatically; open the posting if you still want to apply.</p>
+
+  <nav class="tabs">
+    <a href="/applications" class="{{ 'on' if not status }}">All<span class="n">{{ total }}</span></a>
+    {% for key in ["PENDING_REVIEW", "NEEDS_MANUAL", "SUBMITTED", "REJECTED", "NEW"] %}
+      {% if counts[key] %}
+      <a href="/applications?status={{ key }}" class="{{ 'on' if status == key }}">{{ labels[key] }}<span class="n">{{ counts[key] }}</span></a>
+      {% endif %}
+    {% endfor %}
+  </nav>
+
+  {% if rows %}
+  <div class="scroll">
+    <table>
+      <thead><tr><th class="num">Score</th><th>Role</th><th>Location</th><th>Status</th><th>Applied</th><th>Links</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        {% set j, e, a = r.job, r.ev, r.app %}
+        <tr>
+          <td class="num {{ 's-hi' if r.score is not none and r.score >= 85 else ('s-mid' if r.score is not none and r.score >= 70 else 's-lo') }}">{{ r.score if r.score is not none else "–" }}</td>
+          <td>
+            <div class="role">{{ j.role_title }}</div>
+            <div class="muted">{{ j.company }}</div>
+            {% if e and e.rationale %}
+            <details><summary>Why this score</summary>
+              {% if e.dealbreakers %}<p><strong>Dealbreakers:</strong> {{ e.dealbreakers|join("; ") }}</p>{% endif %}
+              {% if e.missing_skills %}<p><strong>Missing:</strong> {{ e.missing_skills|join(", ") }}</p>{% endif %}
+              <p>{{ e.rationale }}</p>
+            </details>
+            {% endif %}
+          </td>
+          <td>{{ j.location or "–" }}</td>
+          <td><span class="st st-{{ r.status }}">{{ r.label }}</span>
+            {% if e and e.email_drafted_at %}<div class="muted" style="font-size:12px;margin-top:4px">Gmail draft {{ e.email_drafted_at.strftime("%d %b") }}</div>{% endif %}</td>
+          <td class="muted">{{ a.submitted_at.strftime("%d %b %Y") if a and a.submitted_at else "–" }}</td>
+          <td>
+            {% if j.apply_url.startswith(("https://", "http://")) %}<a href="{{ j.apply_url }}" target="_blank" rel="noopener noreferrer">Posting</a>{% endif %}
+            {% if e and e.tailored_resume_path %}<br><a href="/evaluations/{{ e.id }}/resume" target="_blank">Resume</a>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="empty">No jobs here yet. Run <code>POST /ingest</code> to fetch jobs from your boards.</p>
+  {% endif %}
+{% endblock %}

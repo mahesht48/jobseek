@@ -1,0 +1,15 @@
+# Personal data and secrets: never published
+.env
+profile.json
+companies.json
+jobs.db
+*.db
+output/
+logs/
+
+# Environments, caches and build output
+.venv/
+__pycache__/
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/

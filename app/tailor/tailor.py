@@ -1,0 +1,133 @@
+import json
+import re
+from pathlib import Path
+
+from jinja2 import Environment, FileSystemLoader
+
+from ..config import settings
+from ..llm import ask, ask_json
+from ..pdf import render_pdf
+from ..profile import for_prompt, group_skills, profile_for_jd
+
+SYSTEM = """You tailor a resume to a job. You may ONLY: pick the 3 most relevant projects, reorder skills/bullets,
+and rephrase existing bullets to mirror JD terminology. NEVER add a skill, tool, employer, or number that is not
+in the profile. Keep every metric exactly as given.
+Return JSON: {"headline": str, "summary": str, "skills": [str], "projects": [{"name": str, "stack": [str], "bullets": [str]}]}.
+`headline` is copied exactly from `personal.headlines`: the one closest to the job title.
+`skills` must be a subset of profile skills, most relevant first; include every skill that is relevant to the job
+(usually 15-30): the CV groups them by category. Project names must match the profile exactly."""
+
+_NUM = re.compile(r"\d[\d,.]*%?")
+
+
+def _nums(s: str) -> set[str]:
+    return set(_NUM.findall(s))
+
+
+def pick_headline(profile: dict, wanted: str | None) -> str:
+    """The title shown beside the name: only one of `personal.headlines` (first one if the model strays)."""
+    options = profile.get("personal", {}).get("headlines") or []
+    match = next((h for h in options if h.lower() == (wanted or "").strip().lower()), None)
+    return match or (options[0] if options else "")
+
+
+def mmyyyy(value) -> str:
+    """CV dates: "2024-06" -> "06/2024", "present" -> "Present", "expected 2027-09" -> "Expected 09/2027",
+    "2022" stays."""
+    s = str(value or "").strip()
+    if m := re.fullmatch(r"(?i)expected\s+(.+)", s):
+        return f"Expected {mmyyyy(m.group(1))}"
+    if m := re.fullmatch(r"(\d{4})-(\d{1,2})", s):
+        return f"{int(m.group(2)):02d}/{m.group(1)}"
+    return s.capitalize() if s.lower() == "present" else s
+
+
+def guard(profile: dict, out: dict) -> list[str]:
+    """Return a list of violations; empty means the output only rephrases real content."""
+    errs = []
+    allowed_skills = {s.lower() for s in profile["skills"]}
+    for s in out.get("skills", []):
+        if s.lower() not in allowed_skills:
+            errs.append(f"invented skill: {s}")
+    projects = {p["name"]: p for p in profile["projects"]}
+    for p in out.get("projects", []):
+        src = projects.get(p["name"])
+        if not src:
+            errs.append(f"unknown project: {p['name']}")
+            continue
+        src_nums = _nums(" ".join(src["bullets"]))
+        src_stack = {s.lower() for s in src["stack"]}
+        for b in p["bullets"]:
+            if _nums(b) - src_nums:
+                errs.append(f"new number in '{p['name']}': {b[:60]}")
+        for s in p.get("stack", []):
+            if s.lower() not in src_stack:
+                errs.append(f"invented stack item in '{p['name']}': {s}")
+    return errs
+
+
+def _resume_dir() -> Path:
+    d = Path(settings.output_dir) / "resumes"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def resume_html(profile: dict, out: dict) -> str:
+    env = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"), autoescape=True)
+    env.filters["mmyyyy"] = mmyyyy
+    env.filters["url"] = lambda u: u if "://" in u else f"https://{u}"
+    env.filters["short_url"] = lambda u: u.split("://")[-1].rstrip("/").removeprefix("www.")
+    # Project links come from the profile, never from the model's output.
+    project_links = {pr["name"]: pr["link"] for pr in profile.get("projects", []) if pr.get("link")}
+    # Skills grouped by the profile's categories ("Programming Languages — Python, ..."), most relevant first.
+    return env.get_template("resume.html").render(p=profile, t=out, skill_groups=group_skills(profile, out["skills"]),
+                                                  project_links=project_links)
+
+
+def render_resume(profile: dict, out: dict, job_id: int) -> str:
+    """Draw the CV PDF from the tailored content. The content is saved beside it (job_<id>.json) so a later
+    profile change (link, education, ...) can redraw the CV without asking the model again."""
+    out = {**out, "headline": pick_headline(profile, out.get("headline"))}
+    html = resume_html(profile, out)
+    d = _resume_dir()
+    (d / f"job_{job_id}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    pdf = d / f"job_{job_id}.pdf"
+    render_pdf(html, str(pdf))  # headless Chromium print-to-PDF keeps real, selectable text
+    return str(pdf)
+
+
+def saved_content(job_id: int) -> dict | None:
+    f = _resume_dir() / f"job_{job_id}.json"
+    return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
+
+
+def tailor(profile: dict, job_title: str, company: str, jd: str, job_id: int, location: str = "",
+           cover_letter: str | None = None) -> dict:
+    """Tailored CV + application email. Pass `cover_letter` to keep an existing email and redo only the CV."""
+    # Conditional skills only when this JD calls for them; a relocation note only for jobs in those places.
+    profile = profile_for_jd(profile, jd, location)
+    user = f"PROFILE:\n{json.dumps(for_prompt(profile), indent=1)}\n\nJOB: {job_title} at {company}\n\nJD:\n{jd[:12000]}"
+    out, errs = None, []
+    for _ in range(3):  # retry with feedback if the guard trips
+        prompt = user + (f"\n\nYour last attempt violated these rules, fix them: {errs}" if errs else "")
+        out = ask_json(SYSTEM, prompt, max_tokens=2500)
+        errs = guard(profile, out)
+        if not errs:
+            break
+    if errs:
+        raise ValueError(f"Tailoring failed the fabrication guard: {errs}")
+
+    cover = cover_letter
+    if cover is None:
+        cover = ask(
+            "Write the body of a job application email, about 120 words. Start with a greeting line such as "
+            "'Dear Hiring Team,'. Do not add a sign-off, name or contact details; they are added separately. "
+            "Plain, specific, no clichés, no claims beyond the profile. "
+            "If the profile has a `relocation` note, state it in one sentence.",
+            f"PROFILE:\n{json.dumps(for_prompt(profile))}\n\nJOB: {job_title} at {company}\n\nJD:\n{jd[:6000]}",
+            max_tokens=500,
+        ).strip()
+        if profile.get("relocation") and "relocat" not in cover.lower():
+            cover += f"\n\nI am {profile['relocation'][0].lower()}{profile['relocation'][1:]}"
+
+    return {"resume_path": render_resume(profile, out, job_id), "cover_letter": cover.strip()}

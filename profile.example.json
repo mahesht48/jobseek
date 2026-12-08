@@ -1,0 +1,34 @@
+{
+  "personal": {
+    "first_name": "Your", "last_name": "Name",
+    "email": "you@example.com", "phone": "+91 00000 00000",
+    "location": "Kochi, Kerala, India",
+    "headlines": ["Software Engineer", "Python Developer"],
+    "linkedin": "https://www.linkedin.com/in/you", "github": "https://github.com/you"
+  },
+  "summary": "One honest paragraph about what you do.",
+  "skills": {
+    "Programming Languages": ["Python"],
+    "Web Development": ["FastAPI", "React"],
+    "Database Management": ["PostgreSQL"],
+    "AI & LLM": ["LangChain"]
+  },
+  "experience": [
+    {"company": "Acme", "title": "Engineer", "start": "2023-01", "end": "present",
+     "bullets": ["Built X that reduced Y by 30%."]}
+  ],
+  "projects": [
+    {"name": "Project One", "stack": ["Python", "FastAPI"],
+     "bullets": ["Did a real thing with a real, checkable metric."]}
+  ],
+  "education": [{"school": "Uni", "degree": "B.Tech", "year": "2022"}],
+  "screening": {
+    "notice_period": "30 days", "expected_ctc": "FILL_ME",
+    "work_authorization": "Authorized to work in India", "needs_sponsorship": "Yes/No"
+  },
+  "preferences": {
+    "titles": ["ai engineer", "solutions architect", "full-stack", "full stack", "backend engineer"],
+    "locations": ["india", "remote", "kerala", "bangalore", "kochi"],
+    "exclude_title_words": ["intern", "principal", "director", "manager"]
+  }
+}

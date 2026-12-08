@@ -1,0 +1,85 @@
+{
+  "greenhouse": [
+    "airbnb",
+    "careem",
+    "cloudflare",
+    "cockroachlabs",
+    "databricks",
+    "datadog",
+    "deliveroo",
+    "druva",
+    "elastic",
+    "figma",
+    "gitlab",
+    "glance",
+    "grafanalabs",
+    "groww",
+    "hackerrank",
+    "highradius",
+    "inmobi",
+    "mongodb",
+    "neo4j",
+    "newrelic",
+    "observeai",
+    "okta",
+    "pagerduty",
+    "porter",
+    "razorpaysoftwareprivatelimited",
+    "rubrik",
+    "slice",
+    "stripe",
+    "sumologic",
+    "tamara",
+    "twilio",
+    "yugabyte",
+    "zscaler"
+  ],
+  "lever": [
+    "cred",
+    "fampay",
+    "meesho",
+    "mindtickle",
+    "nium",
+    "paytm",
+    "porter",
+    "zeta"
+  ],
+  "ashby": [
+    "leantech",
+    "notion",
+    "openai",
+    "snowflake",
+    "supabase",
+    "ziina"
+  ],
+  "smartrecruiters": [
+    "boschgroup",
+    "deliveryhero",
+    "experian",
+    "freshworks",
+    "grab",
+    "nielseniq",
+    "servicenow",
+    "swiggy",
+    "wise"
+  ],
+  "pages": [
+    "infopark",
+    "ulcyberpark",
+    "amazon"
+  ],
+  "workable": [],
+  "zohorecruit": [
+    "keyvalue.zohorecruit.in"
+  ],
+  "careers": [
+    {
+      "company": "InApp",
+      "url": "https://inapp.com/careers/job-openings/"
+    },
+    {
+      "company": "Litmus7",
+      "url": "https://www.litmus7.com/Career"
+    }
+  ]
+}

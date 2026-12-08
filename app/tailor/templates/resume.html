@@ -1,0 +1,73 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@page { size: A4; margin: 14mm 16mm; }
+* { box-sizing: border-box; }
+body { font-family: Calibri, Carlito, "Source Sans 3", "Segoe UI", Arial, sans-serif; font-size: 10.5pt; color: #111;
+       line-height: 1.32; margin: 0; }
+header .name { font-size: 22pt; font-weight: 700; letter-spacing: .2px; }
+header .headline { font-size: 14pt; font-weight: 400; margin-left: 6px; }
+.contact { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 6px; font-size: 10pt; }
+.contact span { display: inline-flex; align-items: center; gap: 6px; }
+.contact svg { width: 11px; height: 11px; fill: #111; }
+.contact a { color: inherit; text-decoration: none; }
+.relocation { margin-top: 4px; font-size: 10pt; font-weight: 700; }
+h2 { font-size: 12.5pt; font-weight: 700; text-transform: uppercase; letter-spacing: .3px;
+     border-bottom: 1.6px solid #111; padding-bottom: 2px; margin: 16px 0 7px; }
+p { margin: 0; }
+.skills div { margin: 0 0 5px; } .skills b { font-weight: 700; }
+/* Long entries may continue on the next page (no half-empty pages); a heading never ends a page alone. */
+.entry { margin-bottom: 8px; }
+h2, .entry .top, .entry .sub { break-after: avoid; }
+li { break-inside: avoid; }
+.entry .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.entry .top b { font-weight: 700; }
+.entry .when { white-space: nowrap; }
+.entry a.when { color: inherit; text-decoration: none; font-size: 9.5pt; }
+.entry .sub { font-style: italic; }
+ul { list-style: none; margin: 2px 0 0; padding: 0; }
+li { position: relative; padding-left: 9px; margin: 0 0 1px; }
+li::before { content: "•"; position: absolute; left: 0; }
+</style></head><body>
+{%- macro when(start, end, place) -%}
+  {{ start | mmyyyy }}{% if end %} – {{ end | mmyyyy }}{% endif %}{% if place %}&nbsp;&nbsp;|&nbsp;&nbsp;{{ place.split(",")[0] }}{% endif %}
+{%- endmacro %}
+<header>
+  <div><span class="name">{{ p.personal.first_name }} {{ p.personal.last_name }}</span>{% if t.headline %}<span class="headline">{{ t.headline }}</span>{% endif %}</div>
+  <div class="contact">
+    {% if p.personal.email %}<span><svg viewBox="0 0 24 24"><path d="M2 5h20v14H2zm2 2v.5l8 5 8-5V7zm16 2.8-8 5-8-5V17h16z"/></svg>{{ p.personal.email }}</span>{% endif %}
+    {% if p.personal.phone %}<span><svg viewBox="0 0 24 24"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1z"/></svg>{{ p.personal.phone }}</span>{% endif %}
+    {% if p.personal.linkedin %}<span><svg viewBox="0 0 24 24"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.5h4V21H3zm7 0h3.8v1.6h.1c.5-1 1.8-2 3.8-2 4 0 4.8 2.6 4.8 6.1V21h-4v-5.1c0-1.2 0-2.8-1.7-2.8s-2 1.3-2 2.7V21h-4z"/></svg><a href="{{ p.personal.linkedin if '://' in p.personal.linkedin else 'https://' ~ p.personal.linkedin }}">{{ p.personal.linkedin.split('://')[-1].rstrip('/').removeprefix('www.') }}</a></span>{% endif %}
+    {% if p.personal.github %}<span><svg viewBox="0 0 24 24"><path d="M8 6 2 12l6 6 1.4-1.4L4.8 12l4.6-4.6zm8 0-1.4 1.4 4.6 4.6-4.6 4.6L16 18l6-6z"/></svg><a href="{{ p.personal.github | url }}">{{ p.personal.github | short_url }}</a></span>{% endif %}
+    {% if p.personal.location %}<span><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>{{ p.personal.location }}</span>{% endif %}
+  </div>
+  {% if p.relocation %}<div class="relocation">{{ p.relocation }}</div>{% endif %}
+</header>
+
+<h2>Profile</h2>
+<p>{{ t.summary }}</p>
+
+{% if skill_groups %}<h2>Skills</h2>
+<div class="skills">{% for cat, items in skill_groups %}<div>{% if cat %}<b>{{ cat }}</b> — {% endif %}{{ items | join(", ") }}</div>{% endfor %}</div>{% endif %}
+
+<h2>Experience</h2>
+{% for e in p.experience %}<div class="entry">
+  <div class="top"><b>{{ e.company }}</b><span class="when">{{ when(e.start, e.end, e.location) }}</span></div>
+  <div class="sub">{{ e.title }}</div>
+  <ul>{% for b in e.bullets %}<li>{{ b }}</li>{% endfor %}</ul>
+</div>{% endfor %}
+
+{% if t.projects %}<h2>Projects</h2>
+{% for pr in t.projects %}<div class="entry">
+  <div class="top"><b>{{ pr.name }}</b>{% if project_links.get(pr.name) %}<a class="when" href="{{ project_links[pr.name] | url }}">{{ project_links[pr.name] | short_url }}</a>{% endif %}</div>
+  {% if pr.stack %}<div class="sub">{{ pr.stack | join(", ") }}</div>{% endif %}
+  <ul>{% for b in pr.bullets %}<li>{{ b }}</li>{% endfor %}</ul>
+</div>{% endfor %}{% endif %}
+
+{% if p.education %}<h2>Education</h2>
+{% for ed in p.education %}<div class="entry">
+  <div class="top"><b>{{ ed.school }}</b><span class="when">{{ when(ed.start, ed.year, ed.location) }}</span></div>
+  <div class="sub">{{ ed.degree }}{% if ed.gpa %}&nbsp;&nbsp;|&nbsp;&nbsp;CGPA: {{ ed.gpa }}{% endif %}</div>
+</div>{% endfor %}{% endif %}
+
+{% if p.certifications %}<h2>Certifications</h2>
+<ul>{% for c in p.certifications %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+</body></html>

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Review Queue{% endblock %}
+{% block content %}
+{% macro card(e, j, needs_manual=false) %}
+  {% set cls = "s-hi" if e.match_score >= 85 else ("s-mid" if e.match_score >= 70 else "s-lo") %}
+  <article class="card">
+    <div class="score {{ cls }}" title="Match score">{{ e.match_score }}</div>
+    <div>
+      <div class="title">{{ j.role_title }}</div>
+      <div class="company">{{ j.company }}{% if j.location %} · {{ j.location }}{% endif %}</div>
+      <div class="links">
+        {% if e.tailored_resume_path %}<a href="/evaluations/{{ e.id }}/resume" target="_blank">Tailored resume (PDF)</a>{% endif %}
+        {% if j.apply_url.startswith(("https://", "http://")) %}<a href="{{ j.apply_url }}" target="_blank" rel="noopener noreferrer">Job posting</a>{% endif %}
+      </div>
+      {% if needs_manual %}
+      <div class="label">Unresolved fields</div>
+      <div class="chips">{% for f in e.unresolved_fields %}<span class="chip warn">{{ f }}</span>{% else %}<span class="chip">none recorded</span>{% endfor %}</div>
+      {% endif %}
+      {% if e.missing_skills %}
+      <div class="label">Missing skills</div>
+      <div class="chips">{% for s in e.missing_skills %}<span class="chip">{{ s }}</span>{% endfor %}</div>
+      {% endif %}
+      {% if e.rationale %}
+      <div class="label">Rationale</div>
+      <p class="rationale">{{ e.rationale }}</p>
+      {% endif %}
+      <div class="actions">
+        {% if not needs_manual %}
+        <form method="post" action="/review/{{ e.id }}/approve"><button class="primary" type="submit">Approve (dry run)</button></form>
+        {% endif %}
+        {% if e.email_drafted_at %}
+        <span class="chip" title="{{ e.email_to or 'no recipient yet' }}">Gmail draft saved {{ e.email_drafted_at.strftime("%d %b") }}</span>
+        {% elif e.cover_letter_text %}
+        <form method="post" action="/review/{{ e.id }}/draft-email"><button type="submit">Create Gmail draft</button></form>
+        {% endif %}
+        <form method="post" action="/review/{{ e.id }}/submitted"><button type="submit">Mark submitted</button></form>
+        <form method="post" action="/review/{{ e.id }}/reject"><button type="submit">Reject</button></form>
+      </div>
+    </div>
+  </article>
+{% endmacro %}
+  <h1>Review queue</h1>
+  <p class="sub">Best match first. Approve opens a browser and fills the form as a dry run; it never submits.
+    Submit by hand there, then use Mark submitted.</p>
+
+  <h2>Pending review ({{ pending|length }})</h2>
+  {% for e, j in pending %}{{ card(e, j) }}{% else %}
+  <p class="empty">Nothing pending. Run <code>POST /ingest</code> then <code>POST /evaluate</code>.</p>
+  {% endfor %}
+
+  {% if manual %}
+  <h2>Needs manual completion ({{ manual|length }})</h2>
+  {% for e, j in manual %}{{ card(e, j, needs_manual=true) }}{% endfor %}
+  {% endif %}
+{% endblock %}
