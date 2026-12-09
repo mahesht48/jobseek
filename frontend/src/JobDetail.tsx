@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Job } from "./api";
 import { closing, relativeDay, scoreTone, shortDate } from "./format";
 import { useToast } from "./toast";
@@ -10,6 +10,25 @@ const SITE_NAMES: Record<string, string> = {
   wellfound: "Wellfound", infopark: "Infopark", ulcyberpark: "UL CyberPark", technopark: "Technopark",
   ashby: "Ashby", smartrecruiters: "SmartRecruiters", workable: "Workable", zohorecruit: "Zoho Recruit", careers: "Company careers page", amazon: "Amazon", bayt: "Bayt", gulftalent: "GulfTalent", naukrigulf: "NaukriGulf", dubizzle: "Dubizzle",
 };
+
+const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/;
+
+/** The address an email will go to: prefilled from the posting, always editable and checked before Send. */
+function RecipientField({ value, onChange, hint }: { value: string; onChange: (v: string) => void; hint: string }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-medium tracking-wide text-zinc-500 uppercase dark:text-zinc-400">To</span>
+      <input
+        type="email"
+        inputMode="email"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={hint}
+        className="w-full rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900"
+      />
+    </label>
+  );
+}
 
 export function JobDetail({
   job,
@@ -40,6 +59,20 @@ export function JobDetail({
   const restore = useJobAction(api.restore, "Moved back to To apply");
   const draftFollowup = useJobAction(api.draftFollowup, "Follow-up drafted");
   const followupSent = useJobAction(api.followupSent, "Follow-up marked sent");
+  const sendEmail = useJobAction(api.sendEmail, (j) => `Sent. ${j.company} marked applied; a copy is in Gmail Sent.`);
+  const sendFollowup = useJobAction(api.sendFollowup, "Follow-up sent from your Gmail");
+  // Recipients start from what the posting (or the earlier application) gives, and reset when another job opens.
+  const [to, setTo] = useState(job.email?.to ?? "");
+  const [fuTo, setFuTo] = useState(job.followup?.to ?? "");
+  useEffect(() => {
+    setTo(job.email?.to ?? "");
+    setFuTo(job.followup?.to ?? "");
+  }, [job.id, job.email?.to, job.followup?.to]);
+  const confirmSend = (what: string, address: string) => {
+    const closed = job.apply_by && !job.applied_at && closing(job.apply_by).closed
+      ? `\n\nNote: this listing's closing date (${shortDate(job.apply_by)}) has passed.` : "";
+    return window.confirm(`Send ${what} to ${address.trim()}?${closed}\n\nIt goes out from your Gmail now and can't be taken back.`);
+  };
   const toast = useToast();
   const dryRun = useMutation({
     mutationFn: api.dryRun,
@@ -127,25 +160,37 @@ export function JobDetail({
             )}
           </Card>
 
-          <Card step={2} title="Copy the application email">
-            {job.email.to ? (
-              <CopyField label="To" text={job.email.to} />
-            ) : (
-              <p className="rounded-md bg-zinc-100 px-3 py-2 text-sm text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                The posting gives no application email, so apply on the job page. The subject and body still work as
-                your cover letter or a message to a recruiter.
-              </p>
+          <Card step={2} title="Check and send the application email">
+            <RecipientField
+              value={to}
+              onChange={setTo}
+              hint={job.email.to ? "" : "The posting gives no email: type the HR address, or apply on the job page"}
+            />
+            {job.email.to && to.trim().toLowerCase() !== job.email.to && (
+              <p className="text-xs text-amber-700 dark:text-amber-400">Changed from the posting's address ({job.email.to}).</p>
             )}
             <CopyField label="Subject" text={job.email.subject} />
             <CopyField label="Body" text={job.email.body} multiline />
-            <div className="flex justify-end">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">Your tailored CV (step 1) is attached as a PDF.</p>
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <CopyButton text={`Subject: ${job.email.subject}\n\n${job.email.body}`} label="Copy subject and body" />
+              <Button
+                variant="primary"
+                busy={sendEmail.isPending}
+                disabled={!EMAIL.test(to.trim())}
+                title={EMAIL.test(to.trim()) ? "Sends from your Gmail and marks this job applied" : "Enter the address to send to"}
+                onClick={() => confirmSend(`your application for ${job.role} at ${job.company}, with your CV attached,`, to) &&
+                  sendEmail.mutate({ id: job.id, to: to.trim() })}
+              >
+                Send email
+              </Button>
             </div>
           </Card>
 
-          <Card step={3} title="Apply, then mark it applied">
+          <Card step={3} title="Or apply on the job page, then mark it applied">
             <p className="text-sm text-zinc-600 dark:text-zinc-300">
-              Apply on the job page (or send the email), then mark it here. A follow-up is drafted {followupDays} days later.
+              Sending the email marks it applied for you. If you apply on the job page instead, mark it here. A follow-up
+              is drafted {followupDays} days later.
             </p>
             {job.unresolved_fields.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-sm">
@@ -192,13 +237,25 @@ export function JobDetail({
           ) : fu.body ? (
             <>
               <p className="text-sm text-zinc-600 dark:text-zinc-300">
-                Follow-up drafted {shortDate(fu.generated_at)}. Copy it, send it yourself, then mark it sent.
+                Follow-up drafted {shortDate(fu.generated_at)}. Read it, then send it from here, or send it yourself and
+                mark it sent.
               </p>
+              <RecipientField value={fuTo} onChange={setFuTo} hint="Recruiter or HR address" />
               <CopyField label="Subject" text={fu.subject} />
               <CopyField label="Follow-up" text={fu.body} multiline />
               <div className="flex flex-wrap gap-2">
-                <Button variant="primary" busy={followupSent.isPending} onClick={() => followupSent.mutate(job.id)}>
-                  Mark follow-up sent
+                <Button
+                  variant="primary"
+                  busy={sendFollowup.isPending}
+                  disabled={!EMAIL.test(fuTo.trim())}
+                  title={EMAIL.test(fuTo.trim()) ? "Sends from your Gmail and marks it sent" : "Enter the address to send to"}
+                  onClick={() => confirmSend(`this follow-up about ${job.role} at ${job.company}`, fuTo) &&
+                    sendFollowup.mutate({ id: job.id, to: fuTo.trim() })}
+                >
+                  Send follow-up
+                </Button>
+                <Button busy={followupSent.isPending} onClick={() => followupSent.mutate(job.id)}>
+                  Mark sent (sent it myself)
                 </Button>
                 <Button variant="ghost" busy={draftFollowup.isPending} onClick={() => draftFollowup.mutate(job.id)}>
                   Redraft

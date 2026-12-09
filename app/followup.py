@@ -1,5 +1,5 @@
-"""Follow-up messages, drafted FOLLOWUP_DAYS after an application is marked applied. Never sent:
-the user copies the text, sends it themselves and marks it sent."""
+"""Follow-up messages, drafted FOLLOWUP_DAYS after an application is marked applied. Sent only when the
+user reads it and presses Send (or copies it, sends it themselves and marks it sent)."""
 import json
 import logging
 from datetime import datetime, timedelta

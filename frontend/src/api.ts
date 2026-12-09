@@ -1,5 +1,5 @@
-// Types and calls for the FastAPI backend (app/api.py). Nothing here submits or sends anything:
-// the backend only drafts; the user copies, applies and marks progress.
+// Types and calls for the FastAPI backend (app/api.py). Nothing is sent on its own: emails go out only
+// from the Send buttons, after the user has checked the recipient, the email and the CV and confirmed.
 
 export type Stage = "new" | "ready" | "applied" | "followup" | "rejected";
 
@@ -15,6 +15,7 @@ export interface FollowUp {
   body: string | null;
   generated_at: string | null;
   sent_at: string | null;
+  to: string | null; // where the application was emailed, else the posting's address (prefill only)
 }
 
 export interface Job {
@@ -112,6 +113,8 @@ export const api = {
   restore: (id: number) => job(id, "restore"),
   draftFollowup: (id: number) => job(id, "followup"),
   followupSent: (id: number) => job(id, "followup-sent"),
+  sendEmail: ({ id, to }: { id: number; to: string }) => call<Job>("POST", `/api/jobs/${id}/send-email`, { to }),
+  sendFollowup: ({ id, to }: { id: number; to: string }) => call<Job>("POST", `/api/jobs/${id}/followup/send`, { to }),
   dryRun: (id: number) => call<{ ok: boolean }>("POST", `/api/jobs/${id}/dry-run`),
   fetchJobs: () => call<{ fetched: number; new_after_filter: number }>("POST", "/ingest"),
   scoreMore: (n: number) => call<{ job: string; score: number }[]>("POST", `/evaluate?limit=${n}`),

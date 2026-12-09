@@ -102,7 +102,7 @@ export default function App() {
         <div>
           <h1 className="text-base font-semibold">Job Agent</h1>
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Drafts only. You apply and send everything yourself.
+            Nothing is sent until you check it and press Send.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

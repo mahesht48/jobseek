@@ -122,7 +122,7 @@ export function Chip({ children, tone = "plain" }: { children: ReactNode; tone?:
 }
 
 /** Run a per-job action, put the returned job into the cached list, and toast the outcome. */
-export function useJobAction(fn: (id: number) => Promise<Job>, success: string | ((job: Job) => string)) {
+export function useJobAction<V = number>(fn: (v: V) => Promise<Job>, success: string | ((job: Job) => string)) {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({

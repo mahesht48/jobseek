@@ -1,18 +1,19 @@
 """JSON API for the React frontend. Keyed by job id, so jobs that were never scored work too.
 
-Nothing here submits an application or sends an email: drafts are shown for the user to copy,
-and the user marks each application (and follow-up) as sent themselves.
+Nothing here submits an application on its own. Emails are sent only from the Send buttons, after the
+user has read the recipient, the email and the CV; everything else is drafted for the user to copy.
 """
 import logging
 import subprocess
 import sys
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import followup
@@ -22,9 +23,9 @@ from .config import settings
 from .db import get_db
 from .ingest import boards, manual, scan
 from .models import Application, Evaluation, Job
-from .profile import load_profile
+from .profile import load_profile, profile_for_jd
 from .scoring.scorer import score_job
-from .tailor.tailor import tailor
+from .tailor.tailor import cover_problems, tailor
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger(__name__)
@@ -57,7 +58,10 @@ def _item(profile: dict, j: Job, e: Evaluation | None, a: Application | None) ->
     fu = None
     if a and a.submitted_at:
         fu = {"due_at": _iso(a.submitted_at + timedelta(days=settings.followup_days)),
-              "subject": followup.subject(profile, j.role_title), "body": a.followup_text,
+              "subject": followup.subject(profile, j.role_title),
+              "body": email_draft.resign(profile, a.followup_text) if a.followup_text else None,
+              # where the application was emailed, else the posting's address: prefilled for Send, never assumed
+              "to": (e.email_to if e and e.email_to else None) or email_draft.application_address(j.jd_raw),
               "generated_at": _iso(a.followup_generated_at), "sent_at": _iso(a.followup_sent_at)}
     return {
         "id": j.id, "evaluation_id": e.id if e else None,
@@ -283,6 +287,75 @@ def followup_sent(job_id: int, db: Session = Depends(get_db)):
         raise HTTPException(400, "No follow-up drafted yet")
     a.followup_sent_at = datetime.utcnow()
     db.commit()
+    return _one(db, job_id)
+
+
+class SendRequest(BaseModel):
+    to: str
+
+
+_send_lock = threading.Lock()  # one send at a time, so a double click can't pass the "already sent" check twice
+
+
+def _recipient(to: str) -> str:
+    if problem := email_draft.recipient_problem(to):
+        raise HTTPException(400, problem)
+    return to.strip().lower()
+
+
+def _send(msg) -> None:
+    try:
+        email_draft.send_message(msg)
+    except Exception as err:  # login, network, refused recipient: nothing is recorded as sent
+        log.exception("sending to %s failed", msg["To"])
+        raise HTTPException(502, f"Not sent: {_describe(err)}")
+
+
+@router.post("/jobs/{job_id}/send-email")
+def send_email(job_id: int, body: SendRequest, db: Session = Depends(get_db)):
+    """The Send button: the user has checked the CV, the email and the recipient. Sends the application
+    email with the CV attached from their Gmail and marks the job applied. Never sends twice for a job,
+    and stops at DAILY_APPLY_CAP applications a day."""
+    to = _recipient(body.to)
+    with _send_lock:
+        j, e, a = _load(db, job_id)
+        if a:
+            raise HTTPException(409, "Already applied to this job: not sent again")
+        if not (e and e.cover_letter_text and e.tailored_resume_path and Path(e.tailored_resume_path).is_file()):
+            raise HTTPException(400, "Prepare the CV and email first")
+        since = datetime.utcnow() - timedelta(days=1)
+        sent_today = db.scalar(select(func.count(Application.id)).where(Application.submitted_at > since))
+        if sent_today >= settings.daily_apply_cap:
+            raise HTTPException(429, f"Daily limit reached ({settings.daily_apply_cap} applications in 24 hours)")
+        profile = load_profile()
+        if problems := cover_problems(profile_for_jd(profile, j.jd_raw, j.location or ""), e.cover_letter_text,
+                                      j.role_title, j.company):
+            raise HTTPException(422, f"Not sent: the email states things your profile doesn't ({'; '.join(problems)}). "
+                                     "Press Redo CV and email, then check it again.")
+        _send(email_draft.build_message(profile, j.role_title, j.company, e.cover_letter_text,
+                                        e.tailored_resume_path, to))
+        db.add(Application(job_id=j.id, submitted_at=datetime.utcnow(), notes=f"Emailed to {to}"))
+        e.status, e.unresolved_fields, e.email_to = "SUBMITTED", [], to
+        db.commit()
+    return _one(db, job_id)
+
+
+@router.post("/jobs/{job_id}/followup/send")
+def send_followup(job_id: int, body: SendRequest, db: Session = Depends(get_db)):
+    """The Send button on a drafted follow-up the user has read. Sends it once and marks it sent."""
+    to = _recipient(body.to)
+    with _send_lock:
+        j, e, a = _load(db, job_id)
+        if not a or not a.followup_text:
+            raise HTTPException(400, "No follow-up drafted yet")
+        if a.followup_sent_at:
+            raise HTTPException(409, "Follow-up already sent")
+        profile = load_profile()
+        _send(email_draft.text_message(profile, followup.subject(profile, j.role_title),
+                                       email_draft.resign(profile, a.followup_text), to))
+        a.followup_sent_at = datetime.utcnow()
+        a.notes = "; ".join(x for x in (a.notes, f"Follow-up emailed to {to}") if x)
+        db.commit()
     return _one(db, job_id)
 
 

@@ -110,9 +110,17 @@ On networks that inspect HTTPS, `npm install` needs the CA bundle too:
 - `/applications`: every job found, with score, status, applied date, Gmail draft date and the reasons
   behind each score; `/applications.csv` downloads the same list.
 
+## Sending applications (one click, after you check)
+On a prepared job, check the CV and the email, check or type the **To** address, and press **Send email**:
+after you confirm, it goes out from your Gmail with the CV attached, a copy lands in Gmail **Sent**, and the
+job is marked applied. Follow-ups have the same **Send follow-up** button. Nothing is ever sent without
+that click. Safeguards: one send per job, at most `DAILY_APPLY_CAP` a day, no privacy/no-reply addresses,
+and an email that states a number or years of experience your profile doesn't is refused (press **Redo CV
+and email**; new emails are fact-checked when written). Old follow-up drafts get your current signature.
+
 ## Gmail drafts
-"Create Gmail draft" saves an email with your cover note and tailored resume to your Gmail **Drafts**
-folder over IMAP. It never sends: open Gmail, check it and press Send yourself, then use Mark submitted.
+"Create Gmail draft" (on the older /review page) saves an email with your cover note and tailored resume to
+your Gmail **Drafts** folder over IMAP. It never sends: open Gmail, check it and press Send yourself, then use Mark submitted.
 "To" is filled only when the posting itself gives an application address (privacy/accommodation
 contacts are ignored); otherwise add the recipient in Gmail. Setup: turn on 2-Step Verification,
 create an App Password, and set `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` in `.env`.

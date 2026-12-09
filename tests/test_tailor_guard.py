@@ -52,3 +52,41 @@ def test_new_number_in_bullet(profile):
     proj = {"name": "Job Agent", "stack": ["Python"], "bullets": ["Cut manual applications by 75%."]}
     errs = guard(profile, tailored(projects=[proj]))
     assert len(errs) == 1 and errs[0].startswith("new number in 'Job Agent'")
+
+
+# ---------------------------------------------------------------- application email fact check
+
+from app.tailor.tailor import cover_problems  # noqa: E402
+
+COVER_PROFILE = {"summary": "AI Engineer with 2+ years of experience.", "experience": [
+    {"company": "Digitrell", "start": "2024-06", "end": "2026-10", "bullets": ["Cut API latency by 40%."]}]}
+
+
+@pytest.mark.parametrize("text, ok", [
+    ("I have over 2 years of experience building RAG systems.", True),
+    ("With two years of Python experience, I cut API latency by 40%.", True),
+    ("I have over three years of web development experience.", False),   # spelled out
+    ("I bring 5+ years of backend work.", False),
+    ("I improved throughput by 70%.", False),                             # invented metric
+    ("I would love to join Litmus7 as an AI Engineer.", True),           # digit from the company name
+    ("No numbers at all, just one clear reason to talk.", True),          # 'one' without a unit is fine
+])
+def test_cover_problems(text, ok):
+    assert (cover_problems(COVER_PROFILE, text, "AI Engineer", "Litmus7") == []) is ok
+
+
+def test_tailor_retries_the_email_then_refuses_it(monkeypatch):
+    from app.tailor import tailor as tailor_mod
+    profile = tailor_mod.profile_for_jd(__import__("app.profile", fromlist=["load_profile"]).load_profile(), "", "")
+    project = profile["projects"][0]
+    monkeypatch.setattr(tailor_mod, "ask_json", lambda *a, **k: {
+        "summary": "s", "skills": [], "projects": [{"name": project["name"], "stack": [], "bullets": []}]})
+    monkeypatch.setattr(tailor_mod, "render_resume", lambda *a, **k: "cv.pdf")
+    drafts = iter(["Dear team, I have 9 years of experience.", "Dear team, I'd like to apply."])
+    prompts = []
+    monkeypatch.setattr(tailor_mod, "ask", lambda system, user, **k: prompts.append(user) or next(drafts))
+    out = tailor_mod.tailor(profile, "AI Engineer", "Acme", "JD", job_id=1)
+    assert out["cover_letter"] == "Dear team, I'd like to apply." and "9 years" in prompts[1]
+    monkeypatch.setattr(tailor_mod, "ask", lambda *a, **k: "Dear team, I have 9 years of experience.")
+    with pytest.raises(ValueError, match="fact check"):
+        tailor_mod.tailor(profile, "AI Engineer", "Acme", "JD", job_id=1)

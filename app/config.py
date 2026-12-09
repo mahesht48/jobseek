@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     gmail_address: str = ""
     gmail_app_password: str = ""
     imap_host: str = "imap.gmail.com"
+    smtp_host: str = "smtp.gmail.com"  # Send buttons only: used after you review and confirm each email
+    smtp_port: int = 465
     followup_days: int = 3  # draft a follow-up this many days after an application is marked applied
     followup_check_seconds: int = 900  # how often the server looks for due follow-ups; 0 disables the loop
 

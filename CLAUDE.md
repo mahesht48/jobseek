@@ -13,6 +13,8 @@ Python 3.11, FastAPI, SQLAlchemy 2.0, PostgreSQL (docker compose), Playwright, W
   "careers" in companies.json): read politely, only new listings, never behind a login.
   NEVER scrape LinkedIn, Naukri or Indeed, and never bypass captchas or bot protection.
 - Form filler is dry-run by default; submit only when submit=true is passed explicitly.
+- Emails are sent only from a Send button the user presses after checking the recipient, email and CV
+  (with a confirm). Never send automatically, in bulk, or on a schedule.
 - Tailoring may only rephrase facts in profile.json. Never add skills, numbers, or employers.
 - Keep changes small. Run the code and tests before saying something works.
 - No new dependencies without asking me first.

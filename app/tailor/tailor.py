@@ -66,6 +66,36 @@ def guard(profile: dict, out: dict) -> list[str]:
     return errs
 
 
+_WORD_NUMS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve "
+                                         "thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split())}
+_NUM_TOKEN = r"\d+(?:\.\d+)?|" + "|".join(_WORD_NUMS)
+# "3 years", "three years", "2+ years", "over two years", "5 yrs": a claim about time, in digits or words.
+_YEARS = re.compile(rf"\b({_NUM_TOKEN})\s*\+?\s*(?:years?|yrs?)\b", re.I)
+_DIGITS = re.compile(r"\d+(?:\.\d+)?")
+
+
+def _as_number(token: str) -> str:
+    token = token.lower()
+    return str(_WORD_NUMS[token]) if token in _WORD_NUMS else token.lstrip("0") or "0"
+
+
+def cover_problems(profile: dict, text: str, job_title: str = "", company: str = "") -> list[str]:
+    """Facts in an application email that the profile doesn't support; empty means it only uses real ones.
+    Every number must appear in the profile (or in the job title / company name, e.g. "Litmus7"), and a
+    "N years" claim must match a "N years" figure the profile itself states (e.g. "2+ years")."""
+    source = json.dumps(profile, ensure_ascii=False)
+    known = {_as_number(n) for n in _DIGITS.findall(source + " " + job_title + " " + company)}
+    profile_years = {_as_number(m.group(1)) for m in _YEARS.finditer(source)}
+    errs = []
+    for m in _YEARS.finditer(text or ""):
+        if _as_number(m.group(1)) not in profile_years:
+            errs.append(f"'{m.group(0)}': the profile states {', '.join(sorted(profile_years)) or 'no'} year(s)")
+    for n in _DIGITS.findall(text or ""):
+        if _as_number(n) not in known:
+            errs.append(f"number {n} is not in the profile")
+    return list(dict.fromkeys(errs))
+
+
 def _resume_dir() -> Path:
     d = Path(settings.output_dir) / "resumes"
     d.mkdir(parents=True, exist_ok=True)
@@ -119,14 +149,24 @@ def tailor(profile: dict, job_title: str, company: str, jd: str, job_id: int, lo
 
     cover = cover_letter
     if cover is None:
-        cover = ask(
-            "Write the body of a job application email, about 120 words. Start with a greeting line such as "
-            "'Dear Hiring Team,'. Do not add a sign-off, name or contact details; they are added separately. "
-            "Plain, specific, no clichés, no claims beyond the profile. "
-            "If the profile has a `relocation` note, state it in one sentence.",
-            f"PROFILE:\n{json.dumps(for_prompt(profile))}\n\nJOB: {job_title} at {company}\n\nJD:\n{jd[:6000]}",
-            max_tokens=500,
-        ).strip()
+        cover_prompt = f"PROFILE:\n{json.dumps(for_prompt(profile))}\n\nJOB: {job_title} at {company}\n\nJD:\n{jd[:6000]}"
+        problems = []
+        for _ in range(3):  # retry with feedback if the email states something the profile doesn't
+            cover = ask(
+                "Write the body of a job application email, about 120 words. Start with a greeting line such as "
+                "'Dear Hiring Team,'. Do not add a sign-off, name or contact details; they are added separately. "
+                "Plain, specific, no clichés, no claims beyond the profile. Never state a number or a length of "
+                "experience the profile doesn't state exactly. "
+                "If the profile has a `relocation` note, state it in one sentence.",
+                cover_prompt + (f"\n\nYour last draft stated things the profile doesn't, fix them: {problems}"
+                                if problems else ""),
+                max_tokens=500,
+            ).strip()
+            problems = cover_problems(profile, cover, job_title, company)
+            if not problems:
+                break
+        if problems:
+            raise ValueError(f"The application email failed the fact check: {problems}")
         if profile.get("relocation") and "relocat" not in cover.lower():
             cover += f"\n\nI am {profile['relocation'][0].lower()}{profile['relocation'][1:]}"
 
