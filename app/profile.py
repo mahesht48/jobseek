@@ -29,7 +29,7 @@ def normalize_skills(p: dict) -> dict:
 
 def for_prompt(p: dict) -> dict:
     """The profile as sent to a model: `skills` already lists every skill, so drop the CV-only grouping."""
-    return {k: v for k, v in p.items() if k != "skill_categories"}
+    return {k: v for k, v in p.items() if k not in ("skill_categories", "featured_skills", "featured_projects")}
 
 
 def group_skills(profile: dict, chosen: list[str]) -> list[tuple[str, list[str]]]:

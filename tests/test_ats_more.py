@@ -108,7 +108,7 @@ def test_cover_email_mentions_relocation_for_uae_jobs(monkeypatch, cover, locati
     monkeypatch.setattr(tailor_mod, "ask_json", lambda *a, **k: {
         "summary": "S", "skills": ["Python"], "projects": [{"name": "Platform", "stack": ["Python"], "bullets": ["Built it."]}]})
     monkeypatch.setattr(tailor_mod, "ask", lambda system, user, **k: seen.update(user=user) or cover)
-    monkeypatch.setattr(tailor_mod, "render_pdf", lambda html, path: seen.update(html=html))
+    monkeypatch.setattr(tailor_mod, "render_pdf", lambda html, path, **k: seen.update(html=html))
     out = tailor_mod.tailor(PROFILE, "Backend Engineer", "Ziina", "Python.", job_id=7, location=location)
     assert out["cover_letter"].endswith(expected_tail)
     assert ("Open to relocating to the UAE" in seen["html"]) is (location == "Dubai")  # CV line, UAE only

@@ -9,13 +9,45 @@ from ..llm import ask, ask_json
 from ..pdf import render_pdf
 from ..profile import for_prompt, group_skills, profile_for_jd
 
-SYSTEM = """You tailor a resume to a job. You may ONLY: pick the 3 most relevant projects, reorder skills/bullets,
-and rephrase existing bullets to mirror JD terminology. NEVER add a skill, tool, employer, or number that is not
+# Every CV shows exactly PROJECTS projects (fewer only if the profile has fewer) and runs to at most MAX_PAGES
+# A4 pages: limits for the parts the model writes (experience comes from the profile as is).
+PROJECTS, MAX_BULLETS, MAX_SUMMARY, MAX_PAGES = 2, 4, 900, 2
+
+SYSTEM = f"""You tailor a resume to a job. You may ONLY: pick exactly {PROJECTS} projects, most relevant
+first, reorder skills/bullets, and rephrase existing bullets to mirror JD terminology. NEVER add a skill, tool, employer, or number that is not
 in the profile. Keep every metric exactly as given.
-Return JSON: {"headline": str, "summary": str, "skills": [str], "projects": [{"name": str, "stack": [str], "bullets": [str]}]}.
+Return JSON: {{"headline": str, "summary": str, "skills": [str], "projects": [{{"name": str, "stack": [str], "bullets": [str]}}]}}.
+The CV is read by ATS software first: use the JD's own keywords wherever the profile truly supports them.
+`summary`: 4-5 sentences, at most {MAX_SUMMARY} characters, rich in those keywords; it must name every item in the
+profile's `highlights` (its live products). Every phrase in `summary` must be backed by the profile: never claim a
+skill, practice or trait it doesn't show (e.g. algorithms/data structures, remote work, low latency, stakeholder
+management) just because the JD asks for it. At most {MAX_BULLETS} bullets per project, `stack` at most 10 items.
 `headline` is copied exactly from `personal.headlines`: the one closest to the job title.
 `skills` must be a subset of profile skills, most relevant first; include every skill that is relevant to the job
-(usually 15-30): the CV groups them by category. Project names must match the profile exactly."""
+(usually 20-35): the CV groups them by category. Project names must match the profile exactly."""
+
+def length_problems(out: dict, want: int = PROJECTS, highlights: list[str] = ()) -> list[str]:
+    """Breaks of the CV's shape: wrong number of projects, a summary that leaves out a highlight (a live product
+    the profile wants on every CV), or parts long enough to push it past MAX_PAGES."""
+    errs = [f"the summary must mention {h}" for h in highlights if h.lower() not in out.get("summary", "").lower()]
+    if len(out.get("summary", "")) > MAX_SUMMARY:
+        errs.append(f"summary is {len(out['summary'])} characters; at most {MAX_SUMMARY}")
+    if len(out.get("projects", [])) != want:
+        errs.append(f"{len(out.get('projects', []))} projects; exactly {want}")
+    errs += [f"'{p.get('name')}' has {len(p.get('bullets', []))} bullets; at most {MAX_BULLETS}"
+             for p in out.get("projects", []) if len(p.get("bullets", [])) > MAX_BULLETS]
+    return errs
+
+
+def pick_projects(profile: dict, projects: list[dict]) -> list[dict]:
+    """Exactly PROJECTS projects: the model's picks first (most relevant), topped up from the profile if it chose
+    too few, each cut to MAX_BULLETS bullets. Topped-up ones are the profile's own words, so nothing is invented."""
+    chosen = [p for p in projects if p.get("name")][:PROJECTS]
+    names = {p["name"] for p in chosen}
+    chosen += [{"name": p["name"], "stack": p.get("stack", [])[:10], "bullets": p.get("bullets", [])}
+               for p in profile.get("projects", []) if p["name"] not in names][:PROJECTS - len(chosen)]
+    return [{**p, "bullets": p.get("bullets", [])[:MAX_BULLETS]} for p in chosen]
+
 
 _NUM = re.compile(r"\d[\d,.]*%?")
 
@@ -117,12 +149,14 @@ def resume_html(profile: dict, out: dict) -> str:
 def render_resume(profile: dict, out: dict, job_id: int) -> str:
     """Draw the CV PDF from the tailored content. The content is saved beside it (job_<id>.json) so a later
     profile change (link, education, ...) can redraw the CV without asking the model again."""
-    out = {**out, "headline": pick_headline(profile, out.get("headline"))}
+    out = {**out, "headline": pick_headline(profile, out.get("headline")),
+           # Content saved under older limits is brought to today's (2 projects, up to 4 bullets each) on a redraw.
+           "projects": pick_projects(profile, out.get("projects", []))}
     html = resume_html(profile, out)
     d = _resume_dir()
     (d / f"job_{job_id}.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     pdf = d / f"job_{job_id}.pdf"
-    render_pdf(html, str(pdf))  # headless Chromium print-to-PDF keeps real, selectable text
+    render_pdf(html, str(pdf), max_pages=MAX_PAGES)  # headless Chromium print-to-PDF: real, selectable text
     return str(pdf)
 
 
@@ -138,14 +172,21 @@ def tailor(profile: dict, job_title: str, company: str, jd: str, job_id: int, lo
     profile = profile_for_jd(profile, jd, location)
     user = f"PROFILE:\n{json.dumps(for_prompt(profile), indent=1)}\n\nJOB: {job_title} at {company}\n\nJD:\n{jd[:12000]}"
     out, errs = None, []
+    want = min(PROJECTS, len(profile.get("projects", [])))
+    highlights = profile.get("highlights", [])
     for _ in range(3):  # retry with feedback if the guard trips
         prompt = user + (f"\n\nYour last attempt violated these rules, fix them: {errs}" if errs else "")
         out = ask_json(SYSTEM, prompt, max_tokens=2500)
         errs = guard(profile, out)
-        if not errs:
+        shape = length_problems(out, want, highlights)
+        if not errs and not shape:
             break
+        errs = errs + shape
+    errs = guard(profile, out)
     if errs:
         raise ValueError(f"Tailoring failed the fabrication guard: {errs}")
+    # Still the wrong shape after the retries: keep the 2 most relevant (topped up from the profile), 4 bullets each.
+    out["projects"] = pick_projects(profile, out.get("projects", []))
 
     cover = cover_letter
     if cover is None:

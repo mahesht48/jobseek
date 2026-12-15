@@ -90,3 +90,32 @@ def test_tailor_retries_the_email_then_refuses_it(monkeypatch):
     monkeypatch.setattr(tailor_mod, "ask", lambda *a, **k: "Dear team, I have 9 years of experience.")
     with pytest.raises(ValueError, match="fact check"):
         tailor_mod.tailor(profile, "AI Engineer", "Acme", "JD", job_id=1)
+
+
+def test_cv_shape_retry_then_fix(monkeypatch):
+    """Wrong shape (summary too long and without the highlight, 3 projects, 5 bullets each): the model is asked
+    again; still wrong, the 2 most relevant projects are kept with 4 bullets each."""
+    import copy
+    from app.tailor import tailor as tailor_mod
+    profile = {"personal": {}, "skills": ["Python"], "highlights": ["Moxo Bot"],
+               "projects": [{"name": n, "stack": ["Python"], "bullets": ["Built it."] * 4} for n in ("A", "B", "C")]}
+    long = {"summary": "s" * 1000, "skills": ["Python"],
+            "projects": [{"name": n, "stack": ["Python"], "bullets": ["Built it."] * 5} for n in ("C", "A", "B")]}
+    assert len(tailor_mod.length_problems(long)) == 5  # summary, 3 projects, bullets x3
+    assert "the summary must mention Moxo Bot" in tailor_mod.length_problems(long, 2, ["Moxo Bot"])
+    prompts, seen = [], {}
+    monkeypatch.setattr(tailor_mod, "ask_json", lambda system, user, **k: prompts.append(user) or copy.deepcopy(long))
+    monkeypatch.setattr(tailor_mod, "render_resume", lambda p, out, job_id: seen.update(out=out) or "cv.pdf")
+    tailor_mod.tailor(profile, "Engineer", "Acme", "Python.", job_id=1, cover_letter="Dear team, hello.")
+    assert len(prompts) == 3 and "exactly 2" in prompts[1] and "mention Moxo Bot" in prompts[1]
+    assert [p["name"] for p in seen["out"]["projects"]] == ["C", "A"]
+    assert all(len(p["bullets"]) == 4 for p in seen["out"]["projects"])
+
+
+def test_always_two_projects_topped_up_from_the_profile():
+    from app.tailor import tailor as tailor_mod
+    profile = {"projects": [{"name": n, "stack": ["Python"], "bullets": ["Built it."] * 6} for n in ("A", "B", "C")]}
+    picked = tailor_mod.pick_projects(profile, [{"name": "B", "stack": [], "bullets": ["Rephrased."]}])
+    assert [p["name"] for p in picked] == ["B", "A"] and picked[0]["bullets"] == ["Rephrased."]
+    assert picked[1]["bullets"] == ["Built it."] * 4  # the profile's own words, cut to 4 bullets
+    assert tailor_mod.length_problems({"summary": "", "projects": picked[:1]}) == ["1 projects; exactly 2"]

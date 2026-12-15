@@ -23,7 +23,7 @@ def _job(db, n, jd, pdf):
 def test_refresh_redraws_retailors_and_stops_at_quota(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "output_dir", str(tmp_path))
     drawn = {}
-    monkeypatch.setattr(tailor_mod, "render_pdf", lambda html, path: (Path(path).write_text("new"),
+    monkeypatch.setattr(tailor_mod, "render_pdf", lambda html, path, **k: (Path(path).write_text("new"),
                                                                       drawn.__setitem__(Path(path).name, html)))
 
     def fake_ask_json(system, prompt, **k):
@@ -56,7 +56,16 @@ def test_refresh_redraws_retailors_and_stops_at_quota(tmp_path, monkeypatch):
     with SessionLocal() as db:
         assert db.query(Evaluation).filter_by(job_id=b).one().cover_letter_text == "Email 2"
 
+    # A CV that was already sent stays exactly as sent.
+    with SessionLocal() as db:
+        sent = _job(db, 4, "Python.", str(resumes / "job_4.pdf"))
+        db.query(Evaluation).filter_by(job_id=sent).one().status = "SUBMITTED"
+        db.commit()
+    (resumes / f"job_{sent}.pdf").write_text("sent")
+    (resumes / f"job_{sent}.json").write_text('{"headline": "AI Engineer", "summary": "S", "skills": [], "projects": []}')
+
     # Later run: the quota is back, and the two done ones are only redrawn (no AI call).
     monkeypatch.setattr(tailor_mod, "ask_json", lambda *a, **k: dict(CONTENT))
     r = refresh_mod.refresh(pause=0)
     assert len(r["redrawn"]) == 2 and len(r["retailored"]) == 1 and not r["left"]
+    assert (resumes / f"job_{sent}.pdf").read_text() == "sent"

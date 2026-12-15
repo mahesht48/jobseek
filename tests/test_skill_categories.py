@@ -53,11 +53,11 @@ def test_cv_shows_skills_by_category(monkeypatch):
         "summary": "S", "skills": ["ReactJS", "Python", "Git"],
         "projects": [{"name": "P", "stack": ["Python"], "bullets": ["Built it."]}]})
     monkeypatch.setattr(tailor_mod, "ask", lambda *a, **k: "Dear Hiring Team,\n\nHello.")
-    monkeypatch.setattr(tailor_mod, "render_pdf", lambda html, path: seen.update(html=html))
+    monkeypatch.setattr(tailor_mod, "render_pdf", lambda html, path, **k: seen.update(html=html))
     tailor_mod.tailor(profile, "Engineer", "Acme", "Python and React.", job_id=9)
     html = seen["html"]
-    assert "<b>Programming Languages</b> — Python" in html
-    assert "<b>Web Development</b> — ReactJS" in html and "<b>Tools</b> — Git" in html
+    assert "<b>Programming Languages:</b> Python" in html
+    assert "<b>Web Development:</b> ReactJS" in html and "<b>Tools:</b> Git" in html
     assert html.index("Programming Languages") < html.index("Web Development") < html.index("Tools")
     assert "skill_categories" not in seen["user"]  # the model sees the flat list once, not twice
 
@@ -86,12 +86,28 @@ def test_cv_layout_matches_design(monkeypatch):
         "headline": "Python AI Developer", "summary": "S", "skills": ["Python"],
         "projects": [{"name": "P", "stack": ["Python"], "bullets": ["Built it."]}]})
     monkeypatch.setattr(tailor_mod, "ask", lambda *a, **k: "Dear Hiring Team,\n\nHello.")
-    monkeypatch.setattr(tailor_mod, "render_pdf", lambda html, path: seen.update(html=html))
+    monkeypatch.setattr(tailor_mod, "render_pdf", lambda html, path, **k: seen.update(html=html))
     tailor_mod.tailor(profile, "Engineer", "Acme", "Python.", job_id=9)
     h = seen["html"]
-    assert '<span class="headline">Python AI Developer</span>' in h and "<h2>Profile</h2>" in h
-    assert "06/2024 – Present&nbsp;&nbsp;|&nbsp;&nbsp;Kochi" in h and '<div class="sub">Software Engineer</div>' in h
-    assert "08/2018 – 2022&nbsp;&nbsp;|&nbsp;&nbsp;Coimbatore" in h and "CGPA: 7.77 / 10" in h
+    assert '<div class="headline">Python AI Developer</div>' in h and "<h2>Summary</h2>" in h
+    assert '<b>Software Engineer</b><span class="when">06/2024 – Present</span>' in h
+    assert '<span>Digitrell</span><span class="place">Kochi</span>' in h
+    assert '<b>B.E.</b><span class="when">08/2018 – 2022</span>' in h and "CGPA: 7.77 / 10" in h
     assert "Built R&amp;D tools." in h and "Python Web Development Expert" in h
-    assert h.index("<h2>Profile") < h.index("<h2>Skills") < h.index("<h2>Experience") < h.index("<h2>Projects") \
-        < h.index("<h2>Education") < h.index("<h2>Certifications")
+    assert "<svg" not in h and "a@b.c" in h and "Kerala, India" in h  # plain-text contact line for ATS parsers
+    assert h.index("<h2>Summary") < h.index("<h2>Technical Skills") < h.index("<h2>Experience") \
+        < h.index("<h2>Projects") < h.index("<h2>Education") < h.index("<h2>Certifications")
+
+
+def test_promotion_shows_company_once():
+    profile = {"personal": {"first_name": "A", "last_name": "B"}, "skills": ["Python"],
+               "experience": [
+                   {"company": "Digitrell", "title": "AI Engineer", "location": "Kochi", "start": "2025-06",
+                    "end": "2026-10", "bullets": ["Moxo."]},
+                   {"company": "Digitrell", "title": "Software Engineer", "location": "Kochi", "start": "2024-06",
+                    "end": "2025-05", "bullets": ["Web."]},
+                   {"company": "Luminar", "title": "Intern", "location": "Kochi", "start": "2022-10",
+                    "end": "2023-05", "bullets": ["Django."]}]}
+    h = tailor_mod.resume_html(profile, {"summary": "S", "skills": ["Python"], "projects": []})
+    assert h.count("<span>Digitrell</span>") == 1 and h.count("<span>Luminar</span>") == 1
+    assert "<b>Software Engineer</b>" in h and "06/2024 – 05/2025" in h

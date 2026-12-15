@@ -2,7 +2,8 @@
 
     python -m app.tailor.refresh
 
-CVs whose tailored content is saved (job_<id>.json) are just redrawn: no AI call. Older ones are tailored
+CVs already sent (application SUBMITTED) are left exactly as sent. CVs whose tailored content is saved
+(job_<id>.json) are just redrawn: no AI call. Older ones are tailored
 again (one AI call each); the previous PDF is copied to output/resumes/old/ first. Stops at a used-up
 daily quota: run it again later and it carries on where it stopped.
 """
@@ -27,7 +28,8 @@ def refresh(pause: float = PAUSE_S) -> dict:
     done, redrawn, failed, left = [], [], [], []
     with SessionLocal() as db:
         rows = db.execute(select(Job, Evaluation).join(Evaluation, Evaluation.job_id == Job.id)
-                          .where(Evaluation.tailored_resume_path.is_not(None)).order_by(Job.id)).all()
+                          .where(Evaluation.tailored_resume_path.is_not(None), Evaluation.status != "SUBMITTED")
+                          .order_by(Job.id)).all()
         stopped = False
         for i, (j, e) in enumerate(rows):
             label = f"{j.id} {j.company} - {j.role_title.strip()}"

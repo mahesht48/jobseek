@@ -21,4 +21,4 @@ Python 3.11, FastAPI, SQLAlchemy 2.0, PostgreSQL (docker compose), Playwright, W
 
 ## Commands
 - Run API: uvicorn app.main:app --reload
-- Tests: pytest -q
+- Tests: pytest -q    
